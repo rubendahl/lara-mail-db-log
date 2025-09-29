@@ -4,12 +4,14 @@ namespace jeremykenedy\LaravelEmailDatabaseLog;
 
 use Carbon\Carbon;
 use Illuminate\Mail\Events\MessageSending;
+use Illuminate\Mail\Events\MessageSent;
 use Illuminate\Support\Facades\DB;
 use Symfony\Component\Mime\Email;
 use Symfony\Component\Mime\Part\DataPart;
 
 class EmailLogger
 {
+
     /**
      * Handle the actual logging.
      *
@@ -18,9 +20,22 @@ class EmailLogger
      */
     public function handle(MessageSending $event): void
     {
+        $this->handleMessageSendingEvent($event);
+    }
+
+
+
+    /**
+     * Handle the actual logging.
+     *
+     * @param  MessageSending  $event
+     * @return void
+     */
+    public function handleMessageSendingEvent(MessageSending $event): void
+    {
         $message = $event->message;
 
-        DB::table('email_log')->insert(
+        $logData =
             [
                 'date'        => Carbon::now()->format('Y-m-d H:i:s'),
                 'from'        => $this->formatAddressField($message, 'From'),
@@ -31,8 +46,34 @@ class EmailLogger
                 'body'        => $message->getBody()->bodyToString(),
                 'headers'     => $message->getHeaders()->toString(),
                 'attachments' => $this->saveAttachments($message),
-            ]
-        );
+            ];
+        $this->insertIntoDatabase($logData);
+    }
+
+
+    /**
+     * Handle the actual logging.
+     *
+     * @param  MessageSent  $event
+     * @return void
+     */
+    public function handleMessageSentEvent(MessageSent $event): void
+    {
+        $message = $event->message;
+
+        $logData =
+            [
+                'date'        => Carbon::now()->format('Y-m-d H:i:s'),
+                'from'        => $this->formatAddressField($message, 'From'),
+                'to'          => $this->formatAddressField($message, 'To'),
+                'cc'          => $this->formatAddressField($message, 'Cc'),
+                'bcc'         => $this->formatAddressField($message, 'Bcc'),
+                'subject'     => $message->getSubject(),
+                'body'        => $message->getBody()->bodyToString(),
+                'headers'     => $message->getHeaders()->toString(),
+                'attachments' => $this->saveAttachments($message),
+            ];
+        $this->insertIntoDatabase($logData);
     }
 
     /**
@@ -65,4 +106,23 @@ class EmailLogger
             ->map(fn (DataPart $part) => $part->toString())
             ->implode("\n\n");
     }
+
+
+    protected function insertIntoDatabase($data)
+    {
+        $dbTable = $this->getConfigSetting('db.table', 'email_log');
+        $dbConnection = $this->getConfigSetting('db.connection', null);
+        if ($dbConnection) {
+            DB::connection($dbConnection)->table($dbTable)->insert($data);
+        } else {
+            DB::table($dbTable)->insert($data);
+        }
+    }
+
+
+    public function getConfigSetting($key, $fallback = null)
+    {
+        return config('email_log.'.$key, $fallback);
+    }
+
 }
